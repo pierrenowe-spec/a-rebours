@@ -1,0 +1,581 @@
+<title>À Rebours</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one narrow column of "cassette cards", one screen per game step, mirrored waveform as the recurring motif */
+:root {
+  --bg: #EEEAF4; --surface: #FFFFFF; --ink: #1F1A36; --muted: #6A6484; --line: #D8D2E6;
+  --tape: #E2582F; --tape-ink: #FFFFFF; --rev: #3B5BDB; --good: #2B8A57; --bad: #C0392B;
+  --display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15121F; --surface: #211C31; --ink: #F1EDFA; --muted: #A49DBD; --line: #352E4A;
+  --tape: #FF7A50; --tape-ink: #1A0F0A; --rev: #8EA6FF; --good: #5CC98C; --bad: #FF7B6E; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #15121F; --surface: #211C31; --ink: #F1EDFA; --muted: #A49DBD; --line: #352E4A;
+  --tape: #FF7A50; --tape-ink: #1A0F0A; --rev: #8EA6FF; --good: #5CC98C; --bad: #FF7B6E; color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+main { max-width: 560px; margin: 0 auto; padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 16px; }
+header.brand { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.logo { font: 800 clamp(2.2rem, 9vw, 3.2rem)/1 var(--display); letter-spacing: -0.02em; margin: 0; }
+.logo .mirror { display: inline-block; transform: scaleX(-1); color: var(--tape); }
+.round-tag { font: 500 .78rem var(--mono); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h2 { font: 800 1.5rem/1.15 var(--display); margin: 0; text-wrap: balance; }
+h3 { font: 600 .78rem var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: .88rem; }
+.who { color: var(--tape); }
+.who.rev { color: var(--rev); }
+ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: s; }
+ol.steps li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
+ol.steps li::before { content: counter(s); font: 500 .8rem/28px var(--mono); text-align: center; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); height: 28px; }
+.players { display: grid; gap: 8px; }
+.player-row { display: flex; gap: 8px; }
+input[type=text] { flex: 1; min-width: 0; font: 500 1rem var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+input[type=text]:focus-visible, button:focus-visible { outline: 3px solid var(--rev); outline-offset: 2px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+button { font: 600 1rem var(--body); border-radius: 999px; padding: 13px 20px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; touch-action: manipulation; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button.tape { background: var(--tape); color: var(--tape-ink); border-color: var(--tape); }
+button.revb { background: var(--rev); color: var(--surface); border-color: var(--rev); }
+button.ghost { background: transparent; }
+button.icon { padding: 10px 14px; }
+button.wide { flex: 1 1 100%; }
+.rec-btn { width: 112px; height: 112px; border-radius: 50%; padding: 0; margin: 4px auto; background: var(--tape); border: 6px solid var(--surface); box-shadow: 0 0 0 2px var(--tape); color: var(--tape-ink); font: 800 .95rem var(--display); flex-direction: column; gap: 2px; }
+.rec-btn.on { animation: pulse 1.1s ease-in-out infinite; }
+.rec-btn .dot { width: 22px; height: 22px; border-radius: 50%; background: currentColor; }
+.rec-btn.on .dot { border-radius: 4px; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--tape) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .rec-btn.on { animation: none; } }
+.timer { font: 500 1.1rem var(--mono); text-align: center; font-variant-numeric: tabular-nums; }
+.meter { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--tape); transition: width .05s; }
+canvas.wave { width: 100%; height: 84px; display: block; border-radius: 12px; background: var(--bg); cursor: pointer; }
+.track { display: flex; flex-direction: column; gap: 8px; }
+.track-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.track-head .label { font: 500 .8rem var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.notice { border: 1px dashed var(--line); border-radius: 12px; padding: 12px 14px; font-size: .9rem; color: var(--muted); }
+.notice strong { color: var(--ink); }
+.score { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
+.dial { width: 120px; height: 120px; position: relative; }
+.dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.dial .n { position: absolute; inset: 0; display: grid; place-items: center; font: 800 2.2rem var(--display); font-variant-numeric: tabular-nums; }
+.bars { display: grid; gap: 10px; min-width: 0; }
+.bar { display: grid; gap: 4px; }
+.bar span { display: flex; justify-content: space-between; font-size: .85rem; }
+.bar b { font: 500 .85rem var(--mono); font-variant-numeric: tabular-nums; }
+.bar .meter i { background: var(--rev); }
+.verdict { font: 600 1rem var(--body); }
+.reveal-title { font: 800 1.6rem/1.15 var(--display); text-wrap: balance; }
+table.board { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.board td { padding: 8px 0; border-bottom: 1px solid var(--line); }
+table.board td:last-child { text-align: right; font: 500 1rem var(--mono); }
+table.board tr.lead td:first-child { font-weight: 600; }
+.chip { display: inline-block; font: 500 .75rem var(--mono); padding: 2px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+.history { display: grid; gap: 6px; font-size: .9rem; }
+.hidden-field { -webkit-text-security: disc; }
+footer { text-align: center; font-size: .8rem; color: var(--muted); }
+</style>
+
+<main id="app">
+  <header class="brand">
+    <h1 class="logo">À <span class="mirror">Rebours</span></h1>
+    <span class="round-tag" id="roundTag">Nouvelle partie</span>
+  </header>
+  <div id="screen"></div>
+  <footer>Tout reste sur cet appareil. Rien n'est envoyé.</footer>
+</main>
+<input type="file" id="fileIn" accept="audio/*" capture hidden>
+
+<script>
+// ==ENGINE START==
+const Engine = (() => {
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const a = i + k, b = a + len / 2;
+          const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+          const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+        }
+      }
+    }
+  }
+
+  function reverse(x) { const y = new Float32Array(x.length); for (let i = 0; i < x.length; i++) y[i] = x[x.length - 1 - i]; return y; }
+
+  function trimSilence(x, sr) {
+    const f = Math.round(sr * 0.01), n = Math.floor(x.length / f);
+    if (n < 3) return x;
+    const rms = new Float32Array(n); let peak = 0;
+    for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < f; j++) { const v = x[i * f + j]; s += v * v; } rms[i] = Math.sqrt(s / f); if (rms[i] > peak) peak = rms[i]; }
+    const th = Math.max(peak * 0.08, 0.003);
+    let a = 0, b = n - 1;
+    while (a < n && rms[a] < th) a++;
+    while (b > a && rms[b] < th) b--;
+    if (a >= b) return x;
+    const pad = 5;
+    return x.slice(Math.max(0, a - pad) * f, Math.min(n, b + 1 + pad) * f);
+  }
+
+  function melFilters(nb, nfft, sr, lo, hi) {
+    const mel = h => 2595 * Math.log10(1 + h / 700), inv = m => 700 * (10 ** (m / 2595) - 1);
+    const pts = []; for (let i = 0; i < nb + 2; i++) pts.push(Math.floor((nfft + 1) * inv(mel(lo) + (mel(hi) - mel(lo)) * i / (nb + 1)) / sr));
+    const fb = [];
+    for (let m = 1; m <= nb; m++) {
+      const w = new Float32Array(nfft / 2 + 1);
+      for (let k = pts[m - 1]; k < pts[m]; k++) w[k] = (k - pts[m - 1]) / Math.max(1, pts[m] - pts[m - 1]);
+      for (let k = pts[m]; k <= pts[m + 1]; k++) w[k] = (pts[m + 1] - k) / Math.max(1, pts[m + 1] - pts[m]);
+      fb.push(w);
+    }
+    return fb;
+  }
+
+  // Features: 12 cepstral coefficients (timbre / phonemes) + pitch in semitones (melody)
+  function features(x, sr, maxFrames = 500) {
+    const N = 1024, hop = Math.max(256, Math.ceil((x.length - N) / maxFrames));
+    const nFrames = Math.max(1, Math.floor((x.length - N) / hop) + 1);
+    const fb = melFilters(26, N, sr, 80, Math.min(7600, sr / 2 - 100));
+    const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+    const C = 12, cep = [], pitch = new Float32Array(nFrames), energy = new Float32Array(nFrames);
+    const re = new Float32Array(N), im = new Float32Array(N), le = new Float32Array(26);
+    const minLag = Math.floor(sr / 900), maxLag = Math.min(N - 1, Math.ceil(sr / 70));
+    for (let f = 0; f < nFrames; f++) {
+      const o = f * hop; let e = 0;
+      for (let i = 0; i < N; i++) { const v = x[o + i] || 0; e += v * v; re[i] = v * win[i]; im[i] = 0; }
+      energy[f] = Math.sqrt(e / N);
+      fft(re, im);
+      for (let m = 0; m < 26; m++) { let s = 1e-10; const w = fb[m]; for (let k = 0; k < w.length; k++) if (w[k]) s += w[k] * (re[k] * re[k] + im[k] * im[k]); le[m] = Math.log(s); }
+      const c = new Float32Array(C);
+      for (let k = 1; k <= C; k++) { let s = 0; for (let m = 0; m < 26; m++) s += le[m] * Math.cos(Math.PI * k * (m + 0.5) / 26); c[k - 1] = s; }
+      cep.push(c);
+      // pitch: normalized autocorrelation on the raw frame
+      let best = 0, bestLag = 0;
+      if (energy[f] > 0.004) {
+        let r0 = 0; for (let i = 0; i < N; i++) { const v = x[o + i] || 0; r0 += v * v; }
+        for (let lag = minLag; lag <= maxLag; lag++) {
+          let s = 0, e2 = 0;
+          for (let i = 0; i + lag < N; i++) { const a = x[o + i] || 0, b = x[o + i + lag] || 0; s += a * b; e2 += b * b; }
+          const r = s / Math.sqrt(r0 * e2 + 1e-12);
+          if (r > best) { best = r; bestLag = lag; }
+        }
+      }
+      pitch[f] = best > 0.6 && bestLag ? 12 * Math.log2(sr / bestLag / 440) : NaN;
+    }
+    // cepstral mean & variance normalization (removes mic / voice colour)
+    for (let k = 0; k < C; k++) {
+      let m = 0; for (const c of cep) m += c[k]; m /= cep.length;
+      let v = 0; for (const c of cep) v += (c[k] - m) ** 2; v = Math.sqrt(v / cep.length) || 1;
+      for (const c of cep) c[k] = (c[k] - m) / v;
+    }
+    // pitch relative to the singer's own median (key / octave invariant)
+    const voiced = Array.from(pitch).filter(p => !isNaN(p)).sort((a, b) => a - b);
+    const med = voiced.length ? voiced[voiced.length >> 1] : 0;
+    for (let f = 0; f < nFrames; f++) if (!isNaN(pitch[f])) pitch[f] -= med;
+    return { cep, pitch, voicedRatio: voiced.length / nFrames };
+  }
+
+  function dist(a, b) { let s = 0; for (let k = 0; k < a.length; k++) { const d = a[k] - b[k]; s += d * d; } return Math.sqrt(s); }
+
+  function dtw(A, B, wantPath) {
+    const n = A.length, m = B.length, D = new Float32Array((n + 1) * (m + 1)).fill(Infinity);
+    const L = new Uint16Array((n + 1) * (m + 1));
+    D[0] = 0;
+    const band = Math.max(Math.abs(n - m) + 10, Math.ceil(Math.max(n, m) * 0.35));
+    for (let i = 1; i <= n; i++) {
+      const jc = Math.round(i * m / n), j0 = Math.max(1, jc - band), j1 = Math.min(m, jc + band);
+      for (let j = j0; j <= j1; j++) {
+        const c = dist(A[i - 1], B[j - 1]);
+        const d = D[(i - 1) * (m + 1) + j - 1], u = D[(i - 1) * (m + 1) + j], l = D[i * (m + 1) + j - 1];
+        let best = d, len = L[(i - 1) * (m + 1) + j - 1];
+        if (u < best) { best = u; len = L[(i - 1) * (m + 1) + j]; }
+        if (l < best) { best = l; len = L[i * (m + 1) + j - 1]; }
+        D[i * (m + 1) + j] = best + c; L[i * (m + 1) + j] = len + 1;
+      }
+    }
+    const cost = D[n * (m + 1) + m] / Math.max(1, L[n * (m + 1) + m]);
+    if (!wantPath) return { cost };
+    const path = []; let i = n, j = m;
+    while (i > 0 && j > 0) {
+      path.push([i - 1, j - 1]);
+      const d = D[(i - 1) * (m + 1) + j - 1], u = D[(i - 1) * (m + 1) + j], l = D[i * (m + 1) + j - 1];
+      if (d <= u && d <= l) { i--; j--; } else if (u <= l) i--; else j--;
+    }
+    return { cost, path: path.reverse() };
+  }
+
+  function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+
+  // original: what player 1 sang. attempt: player 2's imitation, already flipped back.
+  function compare(original, attempt, sr) {
+    const A = features(trimSilence(original, sr), sr), B = features(trimSilence(attempt, sr), sr);
+    const real = dtw(A.cep, B.cep, true);
+    // baseline: same frames in a random order (same voice, no structure)
+    const r = rng(12345); let base = 0;
+    for (let t = 0; t < 3; t++) {
+      const sh = B.cep.slice();
+      for (let i = sh.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [sh[i], sh[k]] = [sh[k], sh[i]]; }
+      base += dtw(A.cep, sh, false).cost / 3;
+    }
+    const ratio = real.cost / base;
+    const sound = Math.max(0, Math.min(1, (0.97 - ratio) / 0.42));
+    // melody: compare relative pitch along the alignment, octave errors forgiven
+    let sum = 0, cnt = 0;
+    for (const [i, j] of real.path) {
+      const p = A.pitch[i], q = B.pitch[j];
+      if (!isNaN(p) && !isNaN(q)) { let d = Math.abs(p - q) % 12; if (d > 6) d = 12 - d; sum += d; cnt++; }
+    }
+    const lenA = Math.max(A.cep.length, 1);
+    const voicedFrac = cnt / lenA;
+    let melody = null;
+    if (cnt >= 8 && A.voicedRatio > 0.15) melody = Math.max(0, Math.min(1, 1 - (sum / cnt - 0.7) / 2)) * Math.min(1, voicedFrac / 0.3 + 0.3);
+    const total = melody == null ? sound : 0.55 * sound + 0.45 * melody;
+    return { total: Math.round(total * 100), sound: Math.round(sound * 100), melody: melody == null ? null : Math.round(melody * 100), ratio, semis: cnt ? sum / cnt : null };
+  }
+
+  return { reverse, trimSilence, compare };
+})();
+
+</script>
+<script>
+(() => {
+const $ = (s, el = document) => el.querySelector(s);
+const screen = $('#screen');
+const MAX_SEC = 20;
+
+let ctx = null;
+function audio() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; }
+
+// ---------- state ----------
+const S = {
+  players: loadPlayers(),
+  scores: {},
+  round: 0,
+  history: [],
+  micOk: null, // null unknown, true works, false blocked
+  r: null, // current round
+};
+function loadPlayers() { try { const p = JSON.parse(localStorage.getItem('arebours.players')); if (Array.isArray(p) && p.length >= 2) return p; } catch (e) {} return ['Joueur 1', 'Joueur 2']; }
+function savePlayers() { try { localStorage.setItem('arebours.players', JSON.stringify(S.players)); } catch (e) {} }
+
+// ---------- audio helpers ----------
+function toMono(buf) {
+  const n = buf.length, out = new Float32Array(n);
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / buf.numberOfChannels; }
+  let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]));
+  if (peak > 0.0001) { const g = 0.9 / peak; for (let i = 0; i < n; i++) out[i] *= g; }
+  return out;
+}
+function makeBuffer(samples) { const b = audio().createBuffer(1, samples.length, audio().sampleRate); b.copyToChannel(samples, 0); return b; }
+
+let playing = null;
+function stopPlayback() { if (playing) { try { playing.src.stop(); } catch (e) {} playing.done(); playing = null; } }
+function play(samples, onTick, onEnd) {
+  stopPlayback();
+  const a = audio(), src = a.createBufferSource(); src.buffer = makeBuffer(samples); src.connect(a.destination);
+  const t0 = a.currentTime, dur = samples.length / a.sampleRate; let raf;
+  const p = { src, done: () => { cancelAnimationFrame(raf); onEnd && onEnd(); } };
+  src.onended = () => { if (playing === p) { playing = null; p.done(); } };
+  const tick = () => { onTick && onTick(Math.min(1, (a.currentTime - t0) / dur)); raf = requestAnimationFrame(tick); };
+  playing = p; src.start(); tick();
+}
+
+// ---------- recording ----------
+let rec = null;
+async function startMic(onLevel) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+  const a = audio(), node = a.createMediaStreamSource(stream), an = a.createAnalyser(); an.fftSize = 1024; node.connect(an);
+  const mr = new MediaRecorder(stream), chunks = [];
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  const buf = new Float32Array(an.fftSize); let raf;
+  const loop = () => { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; onLevel(Math.min(1, Math.sqrt(s / buf.length) * 5)); raf = requestAnimationFrame(loop); };
+  loop();
+  const stopped = new Promise(res => mr.onstop = res);
+  mr.start();
+  return {
+    t0: performance.now(),
+    async stop() { mr.stop(); await stopped; cancelAnimationFrame(raf); stream.getTracks().forEach(t => t.stop()); const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }); return decode(await blob.arrayBuffer()); }
+  };
+}
+async function decode(ab) {
+  const a = audio();
+  const buf = await new Promise((res, rej) => { const p = a.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+  let m = toMono(buf); const maxN = a.sampleRate * MAX_SEC; if (m.length > maxN) m = m.slice(0, maxN);
+  return Engine.trimSilence(m, a.sampleRate);
+}
+function pickFile() {
+  return new Promise((res, rej) => {
+    const inp = $('#fileIn'); inp.value = '';
+    inp.onchange = async () => { const f = inp.files[0]; if (!f) return rej(new Error('none')); try { res(await decode(await f.arrayBuffer())); } catch (e) { rej(e); } };
+    inp.click();
+  });
+}
+
+// ---------- waveform ----------
+function drawWave(canvas, samples, color, progress = 0) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth || 300, h = canvas.clientHeight || 84;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+  const col = css.getPropertyValue(color).trim(), muted = css.getPropertyValue('--line').trim();
+  const bars = Math.floor(w / 4), per = Math.max(1, Math.floor(samples.length / bars));
+  for (let b = 0; b < bars; b++) {
+    let pk = 0; for (let i = b * per; i < (b + 1) * per && i < samples.length; i += 4) pk = Math.max(pk, Math.abs(samples[i]));
+    const bh = Math.max(2, pk * (h - 12));
+    g.fillStyle = b / bars <= progress ? col : (progress > 0 ? muted : col);
+    g.globalAlpha = progress > 0 && b / bars > progress ? 1 : 0.9;
+    g.fillRect(b * 4 + 1, (h - bh) / 2, 2.5, bh);
+  }
+}
+
+// track widget: label, waveform, play button
+function track(label, samples, color, opts = {}) {
+  const el = document.createElement('div'); el.className = 'track';
+  el.innerHTML = `<div class="track-head"><span class="label"></span><button class="icon ${color === '--rev' ? 'revb' : 'tape'}" type="button">▶ Écouter</button></div><canvas class="wave"></canvas>`;
+  $('.label', el).textContent = label;
+  const btn = $('button', el), cv = $('canvas', el);
+  if (opts.btnLabel) btn.textContent = '▶ ' + opts.btnLabel;
+  const idle = btn.textContent;
+  const go = () => {
+    if (btn.dataset.on) { stopPlayback(); return; }
+    btn.dataset.on = 1; btn.textContent = '■ Stop'; opts.onPlay && opts.onPlay();
+    play(samples, p => drawWave(cv, samples, color, p), () => { delete btn.dataset.on; btn.textContent = idle; drawWave(cv, samples, color, 0); });
+  };
+  btn.onclick = go; cv.onclick = go;
+  requestAnimationFrame(() => drawWave(cv, samples, color));
+  return el;
+}
+
+// recorder widget
+function recorder(onDone, accent = '--tape') {
+  const el = document.createElement('div'); el.style.display = 'grid'; el.style.gap = '12px';
+  el.innerHTML = `
+    <button class="rec-btn" type="button" id="recBtn"><span class="dot"></span><span class="lbl">Enregistrer</span></button>
+    <div class="timer" id="recTime">0,0 s / ${MAX_SEC} s</div>
+    <div class="meter"><i id="recLvl"></i></div>
+    <div class="notice" id="micNote" hidden></div>
+    <button type="button" class="ghost" id="fileBtn">Utiliser le dictaphone du téléphone ou un fichier audio</button>`;
+  const btn = $('#recBtn', el), time = $('#recTime', el), lvl = $('#recLvl', el), note = $('#micNote', el), fileBtn = $('#fileBtn', el);
+  let timer;
+  const showBlocked = () => {
+    note.hidden = false;
+    note.innerHTML = `<strong>Le micro direct n'est pas autorisé ici.</strong> Touche le bouton ci-dessous : ton téléphone ouvre son enregistreur (ou te laisse choisir un fichier). Enregistre, valide, et le son revient dans le jeu.`;
+    btn.hidden = true; time.hidden = true; lvl.parentElement.hidden = true;
+    fileBtn.className = 'tape'; fileBtn.textContent = '● Enregistrer avec le téléphone';
+  };
+  if (S.micOk === false || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) showBlocked();
+  const finish = async (p) => {
+    try { const s = await p; if (!s || s.length < audio().sampleRate * 0.4) throw new Error('short'); onDone(s); }
+    catch (e) { note.hidden = false; note.innerHTML = e.message === 'short' ? '<strong>Trop court ou silencieux.</strong> Recommence en chantant un peu plus fort, au moins une seconde.' : (e.message === 'none' ? 'Aucun son choisi.' : '<strong>Ce fichier ne se lit pas.</strong> Essaie un autre format (m4a, mp3, wav, webm).'); }
+  };
+  btn.onclick = async () => {
+    stopPlayback();
+    if (rec) { clearInterval(timer); btn.classList.remove('on'); $('.lbl', btn).textContent = 'Enregistrer'; const r = rec; rec = null; lvl.style.width = 0; return finish(r.stop()); }
+    try {
+      audio();
+      rec = await startMic(v => lvl.style.width = (v * 100) + '%');
+      S.micOk = true;
+      btn.classList.add('on'); $('.lbl', btn).textContent = 'Stop';
+      timer = setInterval(() => {
+        const t = (performance.now() - rec.t0) / 1000; time.textContent = t.toFixed(1).replace('.', ',') + ` s / ${MAX_SEC} s`;
+        if (t >= MAX_SEC) btn.click();
+      }, 100);
+    } catch (e) { S.micOk = false; showBlocked(); }
+  };
+  fileBtn.onclick = () => { audio(); stopPlayback(); finish(pickFile()); };
+  return el;
+}
+
+// ---------- screens ----------
+const singer = () => S.players[S.round % S.players.length];
+const guesser = () => S.players[(S.round + 1) % S.players.length];
+function tag(t) { $('#roundTag').textContent = t; }
+function card(html) { const c = document.createElement('section'); c.className = 'card'; c.innerHTML = html; return c; }
+function mount(...cards) { stopPlayback(); screen.replaceChildren(...cards); screen.style.display = 'grid'; screen.style.gap = '16px'; window.scrollTo(0, 0); }
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function setup() {
+  tag('Nouvelle partie');
+  const rules = card(`
+    <h2>Chante une chanson. L'autre l'entend <span class="who">à l'envers</span>.</h2>
+    <ol class="steps">
+      <li><span><b>Le chanteur</b> enregistre un bout de chanson connue, paroles et mélodie.</span></li>
+      <li><span>Le jeu le <b>retourne</b>. Ça devient du charabia.</span></li>
+      <li><span><b>Le devineur</b> imite ce charabia du mieux qu'il peut.</span></li>
+      <li><span>Le jeu <b>retourne l'imitation</b> : la chanson réapparaît (un peu). Score de ressemblance, puis il faut trouver le titre.</span></li>
+    </ol>`);
+  const pl = card(`<h3>Joueurs</h3><div class="players" id="plist"></div>
+    <div class="row"><button type="button" id="add" class="ghost">+ Ajouter un joueur</button></div>
+    <button type="button" class="primary wide" id="go">Commencer la partie</button>`);
+  const list = $('#plist', pl);
+  const render = () => {
+    list.replaceChildren(...S.players.map((name, i) => {
+      const r = document.createElement('div'); r.className = 'player-row';
+      r.innerHTML = `<input type="text" id="p${i}" maxlength="20" aria-label="Nom du joueur ${i + 1}"><button type="button" class="icon ghost" aria-label="Retirer">✕</button>`;
+      const inp = $('input', r); inp.value = name; inp.oninput = () => { S.players[i] = inp.value; savePlayers(); };
+      const rm = $('button', r); rm.disabled = S.players.length <= 2; rm.onclick = () => { S.players.splice(i, 1); savePlayers(); render(); };
+      return r;
+    }));
+  };
+  render();
+  $('#add', pl).onclick = () => { if (S.players.length < 8) { S.players.push('Joueur ' + (S.players.length + 1)); savePlayers(); render(); } };
+  $('#go', pl).onclick = () => {
+    S.players = S.players.map((p, i) => p.trim() || 'Joueur ' + (i + 1)); savePlayers();
+    S.scores = Object.fromEntries(S.players.map(p => [p, 0])); S.round = 0; S.history = [];
+    audio(); singStep();
+  };
+  mount(rules, pl);
+}
+
+function singStep() {
+  S.r = { title: '', orig: null, rev: null, att: null, back: null, result: null, listens: 0 };
+  tag(`Manche ${S.round + 1}`);
+  const c = card(`
+    <h2><span class="who"></span>, à toi de chanter.</h2>
+    <p class="muted">Les autres, on ne regarde pas et on n'écoute pas. Chante 5 à 15 secondes d'une chanson connue : un refrain marche le mieux.</p>
+    <div style="display:flex;gap:8px"><input type="text" id="secret" class="hidden-field" autocomplete="off" placeholder="Titre secret (facultatif)" maxlength="80"></div>
+    <div id="recSlot"></div>`);
+  $('.who', c).textContent = singer();
+  $('#recSlot', c).append(recorder(s => { S.r.title = $('#secret', c).value.trim(); S.r.orig = s; S.r.rev = Engine.reverse(s); singReview(); }));
+  mount(c);
+}
+
+function singReview() {
+  const c = card(`<h2>C'est dans la boîte.</h2>
+    <p class="muted">Vérifie ton enregistrement, écoute la version à l'envers si tu veux, puis passe le téléphone.</p>
+    <div id="t1"></div><div id="t2"></div>
+    <div class="row"><button type="button" id="redo" class="ghost">Recommencer</button>
+    <button type="button" id="pass" class="primary" style="flex:1">Passer à <span class="g"></span></button></div>`);
+  $('#t1', c).append(track('Ton chant', S.r.orig, '--tape'));
+  $('#t2', c).append(track('À l\'envers', S.r.rev, '--rev'));
+  $('.g', c).textContent = guesser();
+  $('#redo', c).onclick = singStep;
+  $('#pass', c).onclick = handoff;
+  mount(c);
+}
+
+function handoff() {
+  const c = card(`<h2>Donne le téléphone à <span class="who rev"></span>.</h2>
+    <p class="muted">Tu vas entendre une chanson jouée à l'envers. Écoute-la autant de fois que tu veux, puis imite exactement ce que tu entends, sons bizarres compris.</p>
+    <button type="button" class="revb wide" id="ready">C'est moi, je suis prêt</button>`);
+  $('.who', c).textContent = guesser();
+  $('#ready', c).onclick = listenStep;
+  mount(c);
+}
+
+function listenStep() {
+  const c = card(`<h2><span class="who rev"></span>, écoute et imite.</h2>
+    <div id="t"></div>
+    <p class="small muted" id="cnt">Pas encore écouté.</p>
+    <h3>Ton imitation</h3>
+    <div id="recSlot"></div>`);
+  $('.who', c).textContent = guesser();
+  const cnt = $('#cnt', c);
+  $('#t', c).append(track('Le mystère, à l\'envers', S.r.rev, '--rev', { onPlay: () => { S.r.listens++; cnt.textContent = `Écouté ${S.r.listens} fois.`; } }));
+  $('#recSlot', c).append(recorder(s => { S.r.att = s; S.r.back = Engine.reverse(s); analyse(); }, '--rev'));
+  mount(c);
+}
+
+function analyse() {
+  const c = card(`<h2>On retourne ton imitation…</h2><p class="muted">Comparaison avec l'original en cours.</p>`);
+  mount(c);
+  setTimeout(() => {
+    try { S.r.result = Engine.compare(S.r.orig, S.r.back, audio().sampleRate); }
+    catch (e) { S.r.result = { total: 0, sound: 0, melody: null }; }
+    resultStep();
+  }, 60);
+}
+
+function verdict(n) {
+  if (n >= 80) return 'Bluffant. On croirait l\'original.';
+  if (n >= 60) return 'Très proche. La chanson devrait sortir.';
+  if (n >= 40) return 'On reconnaît des morceaux.';
+  if (n >= 20) return 'Ça ressemble de loin.';
+  return 'Pas grand-chose en commun. Courage.';
+}
+function dial(n) {
+  const r = 52, C = 2 * Math.PI * r;
+  return `<div class="dial"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--line)" stroke-width="10"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--rev)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C * n / 100} ${C}"/></svg><div class="n">${n}</div></div>`;
+}
+function bar(label, v) { return `<div class="bar"><span>${label}<b>${v == null ? '—' : v + ' %'}</b></span><div class="meter"><i style="width:${v || 0}%"></i></div></div>`; }
+
+function resultStep() {
+  const R = S.r.result;
+  const sc = card(`<h3>Ressemblance avec l'original</h3>
+    <div class="score">${dial(R.total)}<div class="bars">${bar('Sons et paroles', R.sound)}${bar('Mélodie', R.melody)}</div></div>
+    <p class="verdict">${verdict(R.total)}</p>
+    ${R.melody == null ? '<p class="small muted">Pas assez de notes tenues pour juger la mélodie : le score porte sur les sons.</p>' : ''}`);
+  const g = card(`<h2>Écoute ton imitation remise à l'endroit.</h2>
+    <p class="muted">C'est ta voix, retournée. Si tu as bien imité, la chanson apparaît.</p>
+    <div id="t"></div>
+    <div style="display:flex"><input type="text" id="guess" placeholder="Ta réponse : titre ou artiste" maxlength="80"></div>
+    <button type="button" class="primary wide" id="rev">Révéler la chanson</button>`);
+  $('#t', g).append(track('Ton imitation à l\'endroit', S.r.back, '--rev'));
+  $('#rev', g).onclick = () => { S.r.guess = $('#guess', g).value.trim(); revealStep(); };
+  mount(sc, g);
+}
+
+function revealStep() {
+  const R = S.r.result;
+  const c = card(`<h3>La chanson de <span class="s"></span></h3>
+    <p class="reveal-title" id="ttl"></p>
+    <p class="small muted" id="gs"></p>
+    <div id="t1"></div><div id="t2"></div>
+    <p><b><span class="s"></span></b>, c'était la bonne réponse ?</p>
+    <div class="row"><button type="button" class="ghost" id="no" style="flex:1">Raté</button><button type="button" class="tape" id="yes" style="flex:1">Trouvé ! +100</button></div>
+    <p class="small muted">Le devineur gagne son score de ressemblance (${R.total}), plus 100 s'il trouve. Le chanteur gagne 50 si sa chanson est trouvée.</p>`);
+  c.querySelectorAll('.s').forEach(e => e.textContent = singer());
+  $('#ttl', c).textContent = S.r.title || 'Titre non noté : demande au chanteur.';
+  $('#gs', c).textContent = S.r.guess ? `Réponse de ${guesser()} : « ${S.r.guess} »` : `${guesser()} n'a rien proposé.`;
+  $('#t1', c).append(track('L\'original', S.r.orig, '--tape'));
+  $('#t2', c).append(track('L\'imitation retournée', S.r.back, '--rev'));
+  const done = found => {
+    const gp = R.total + (found ? 100 : 0), sp = found ? 50 : 0;
+    S.scores[guesser()] = (S.scores[guesser()] || 0) + gp;
+    S.scores[singer()] = (S.scores[singer()] || 0) + sp;
+    S.history.unshift({ round: S.round + 1, singer: singer(), guesser: guesser(), title: S.r.title, total: R.total, found });
+    boardStep();
+  };
+  $('#yes', c).onclick = () => done(true);
+  $('#no', c).onclick = () => done(false);
+  mount(c);
+}
+
+function boardStep() {
+  tag(`Après la manche ${S.round + 1}`);
+  const rows = Object.entries(S.scores).sort((a, b) => b[1] - a[1]);
+  const b = card(`<h3>Classement</h3><table class="board"><tbody>${rows.map(([n, s], i) => `<tr class="${i === 0 ? 'lead' : ''}"><td>${esc(n)}</td><td>${s}</td></tr>`).join('')}</tbody></table>
+    <button type="button" class="primary wide" id="next">Manche suivante : <span class="n"></span> chante</button>
+    <button type="button" class="ghost wide" id="end">Nouvelle partie</button>`);
+  S.round++;
+  $('.n', b).textContent = singer();
+  $('#next', b).onclick = singStep;
+  $('#end', b).onclick = setup;
+  const h = card(`<h3>Manches jouées</h3><div class="history">${S.history.map(x => `<div><span class="chip">M${x.round}</span> ${esc(x.singer)} → ${esc(x.guesser)} · ${esc(x.title || 'sans titre')} · ${x.total} ${x.found ? '✓' : '✗'}</div>`).join('')}</div>`);
+  mount(b, h);
+}
+
+window.addEventListener('resize', () => screen.querySelectorAll('canvas.wave').forEach(cv => cv.dispatchEvent(new Event('redraw'))));
+setup();
+})();
+</script>
