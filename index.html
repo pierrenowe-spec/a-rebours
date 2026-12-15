@@ -129,12 +129,12 @@ const Engine = (() => {
     if (n < 3) return x;
     const rms = new Float32Array(n); let peak = 0;
     for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < f; j++) { const v = x[i * f + j]; s += v * v; } rms[i] = Math.sqrt(s / f); if (rms[i] > peak) peak = rms[i]; }
-    const th = Math.max(peak * 0.08, 0.003);
+    const th = Math.max(peak * 0.04, 0.002);
     let a = 0, b = n - 1;
     while (a < n && rms[a] < th) a++;
     while (b > a && rms[b] < th) b--;
     if (a >= b) return x;
-    const pad = 5;
+    const pad = 20;
     return x.slice(Math.max(0, a - pad) * f, Math.min(n, b + 1 + pad) * f);
   }
 
@@ -302,19 +302,52 @@ function play(samples, onTick, onEnd) {
 
 // ---------- recording ----------
 let rec = null;
-async function startMic(onLevel) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
-  const a = audio(), node = a.createMediaStreamSource(stream), an = a.createAnalyser(); an.fftSize = 1024; node.connect(an);
-  const mr = new MediaRecorder(stream), chunks = [];
-  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
-  const buf = new Float32Array(an.fftSize); let raf;
-  const loop = () => { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; onLevel(Math.min(1, Math.sqrt(s / buf.length) * 5)); raf = requestAnimationFrame(loop); };
+let micStream = null;
+async function getMic() {
+  // Garde le micro ouvert entre deux prises : le rouvrir à chaque fois coupe le début (temps de chauffe) et, sur iPhone, interrompt l'audio.
+  if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return micStream;
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+  return micStream;
+}
+function releaseMic() { if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } }
+async function startMic(onLevel, onCut) {
+  const stream = await getMic();
+  const a = audio();
+  if (a.state !== 'running') { try { await a.resume(); } catch (e) {} }
+  // Capture directe des échantillons (pas de MediaRecorder ni de décodage : plus de morceaux perdus ou de fin tronquée).
+  const node = a.createMediaStreamSource(stream);
+  const proc = a.createScriptProcessor(4096, 1, 1);
+  const mute = a.createGain(); mute.gain.value = 0;
+  const parts = []; let total = 0, lvl = 0, raf, done = false, flowing;
+  const firstBlock = new Promise(r => flowing = r);
+  const maxN = a.sampleRate * MAX_SEC;
+  proc.onaudioprocess = e => {
+    if (done) return;
+    const d = e.inputBuffer.getChannelData(0);
+    flowing();
+    if (total < maxN) { parts.push(new Float32Array(d)); total += d.length; }
+    let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; lvl = Math.min(1, Math.sqrt(s / d.length) * 5);
+  };
+  node.connect(proc); proc.connect(mute); mute.connect(a.destination);
+  const loop = () => { onLevel(lvl); raf = requestAnimationFrame(loop); };
   loop();
-  const stopped = new Promise(res => mr.onstop = res);
-  mr.start();
+  const tr = stream.getAudioTracks()[0];
+  const ended = () => { if (!done && onCut) onCut(); };
+  tr.addEventListener('ended', ended);
+  // N'affiche « Stop » qu'une fois le son réellement reçu : rien de ce qui est chanté n'est perdu au démarrage.
+  await Promise.race([firstBlock, new Promise(r => setTimeout(r, 1500))]);
   return {
     t0: performance.now(),
-    async stop() { mr.stop(); await stopped; cancelAnimationFrame(raf); stream.getTracks().forEach(t => t.stop()); const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }); return decode(await blob.arrayBuffer()); }
+    async stop() {
+      // Laisse arriver le dernier bloc avant de couper, sinon la fin de la prise saute.
+      await new Promise(r => setTimeout(r, 250));
+      done = true; cancelAnimationFrame(raf); tr.removeEventListener('ended', ended);
+      try { node.disconnect(); proc.disconnect(); mute.disconnect(); } catch (e) {}
+      const out = new Float32Array(total); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+      let m = toMono({ length: out.length, numberOfChannels: 1, getChannelData: () => out });
+      if (m.length > maxN) m = m.slice(0, maxN);
+      return Engine.trimSilence(m, a.sampleRate);
+    }
   };
 }
 async function decode(ab) {
@@ -388,30 +421,39 @@ function recorder(onDone, accent = '--tape') {
     try { const s = await p; if (!s || s.length < audio().sampleRate * 0.4) throw new Error('short'); onDone(s); }
     catch (e) { note.hidden = false; note.innerHTML = e.message === 'short' ? '<strong>Trop court ou silencieux.</strong> Recommence en chantant un peu plus fort, au moins une seconde.' : (e.message === 'none' ? 'Aucun son choisi.' : '<strong>Ce fichier ne se lit pas.</strong> Essaie un autre format (m4a, mp3, wav, webm).'); }
   };
+  let busy = false;
+  const stopRec = () => { clearInterval(timer); btn.classList.remove('on'); $('.lbl', btn).textContent = 'Enregistrer'; const r = rec; rec = null; lvl.style.width = 0; return finish(r.stop()); };
   btn.onclick = async () => {
+    if (busy) return;
     stopPlayback();
-    if (rec) { clearInterval(timer); btn.classList.remove('on'); $('.lbl', btn).textContent = 'Enregistrer'; const r = rec; rec = null; lvl.style.width = 0; return finish(r.stop()); }
+    if (rec) return stopRec();
+    busy = true; $('.lbl', btn).textContent = 'Micro…';
     try {
       audio();
-      rec = await startMic(v => lvl.style.width = (v * 100) + '%');
+      rec = await startMic(v => lvl.style.width = (v * 100) + '%', () => { if (rec) { note.hidden = false; note.innerHTML = '<strong>Le micro a été coupé par le téléphone</strong> (appel, autre appli…). La prise est gardée jusque-là.'; stopRec(); } });
       S.micOk = true;
       btn.classList.add('on'); $('.lbl', btn).textContent = 'Stop';
+      note.hidden = true;
       timer = setInterval(() => {
+        if (!rec) return clearInterval(timer);
         const t = (performance.now() - rec.t0) / 1000; time.textContent = t.toFixed(1).replace('.', ',') + ` s / ${MAX_SEC} s`;
-        if (t >= MAX_SEC) btn.click();
+        if (t >= MAX_SEC) stopRec();
       }, 100);
-    } catch (e) { S.micOk = false; showBlocked(); }
+    } catch (e) { $('.lbl', btn).textContent = 'Enregistrer'; S.micOk = false; showBlocked(); }
+    finally { busy = false; }
   };
   fileBtn.onclick = () => { audio(); stopPlayback(); finish(pickFile()); };
   return el;
 }
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && !rec) releaseMic(); });
 
 // ---------- screens ----------
 const singer = () => S.players[S.round % S.players.length];
 const guesser = () => S.players[(S.round + 1) % S.players.length];
 function tag(t) { $('#roundTag').textContent = t; }
 function card(html) { const c = document.createElement('section'); c.className = 'card'; c.innerHTML = html; return c; }
-function mount(...cards) { stopPlayback(); screen.replaceChildren(...cards); screen.style.display = 'grid'; screen.style.gap = '16px'; window.scrollTo(0, 0); }
+function mount(...cards) { stopPlayback(); if (rec) { const r = rec; rec = null; r.stop().catch(() => {}); } releaseMic(); screen.replaceChildren(...cards); screen.style.display = 'grid'; screen.style.gap = '16px'; window.scrollTo(0, 0); }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function setup() {
