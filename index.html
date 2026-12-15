@@ -302,11 +302,28 @@ function play(samples, onTick, onEnd) {
 
 // ---------- recording ----------
 let rec = null;
+const WORKLET = `registerProcessor('rec-tap', class extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(2048); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (ch) for (let i = 0; i < ch.length; i++) { this.buf[this.n++] = ch[i]; if (this.n === this.buf.length) { this.port.postMessage(this.buf); this.buf = new Float32Array(2048); this.n = 0; } }
+    return true;
+  }
+});`;
+const wlState = new WeakMap();
+function workletReady(a) {
+  if (!a.audioWorklet || !window.AudioWorkletNode) return Promise.resolve(false);
+  if (!wlState.has(a)) {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    wlState.set(a, a.audioWorklet.addModule(url).then(() => true, () => false));
+  }
+  return wlState.get(a);
+}
 let micStream = null;
 async function getMic() {
   // Garde le micro ouvert entre deux prises : le rouvrir à chaque fois coupe le début (temps de chauffe) et, sur iPhone, interrompt l'audio.
   if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return micStream;
-  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
   return micStream;
 }
 function releaseMic() { if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } }
@@ -314,20 +331,26 @@ async function startMic(onLevel, onCut) {
   const stream = await getMic();
   const a = audio();
   if (a.state !== 'running') { try { await a.resume(); } catch (e) {} }
-  // Capture directe des échantillons (pas de MediaRecorder ni de décodage : plus de morceaux perdus ou de fin tronquée).
+  // Capture directe des échantillons dans un AudioWorklet (thread audio dédié : pas de trous si la page est occupée).
   const node = a.createMediaStreamSource(stream);
-  const proc = a.createScriptProcessor(4096, 1, 1);
   const mute = a.createGain(); mute.gain.value = 0;
   const parts = []; let total = 0, lvl = 0, raf, done = false, flowing;
   const firstBlock = new Promise(r => flowing = r);
   const maxN = a.sampleRate * MAX_SEC;
-  proc.onaudioprocess = e => {
+  const push = d => {
     if (done) return;
-    const d = e.inputBuffer.getChannelData(0);
     flowing();
-    if (total < maxN) { parts.push(new Float32Array(d)); total += d.length; }
+    if (total < maxN) { parts.push(d); total += d.length; }
     let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; lvl = Math.min(1, Math.sqrt(s / d.length) * 5);
   };
+  let proc;
+  if (await workletReady(a)) {
+    proc = new AudioWorkletNode(a, 'rec-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    proc.port.onmessage = e => push(e.data);
+  } else {
+    proc = a.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = e => push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  }
   node.connect(proc); proc.connect(mute); mute.connect(a.destination);
   const loop = () => { onLevel(lvl); raf = requestAnimationFrame(loop); };
   loop();
@@ -342,7 +365,7 @@ async function startMic(onLevel, onCut) {
       // Laisse arriver le dernier bloc avant de couper, sinon la fin de la prise saute.
       await new Promise(r => setTimeout(r, 250));
       done = true; cancelAnimationFrame(raf); tr.removeEventListener('ended', ended);
-      try { node.disconnect(); proc.disconnect(); mute.disconnect(); } catch (e) {}
+      try { node.disconnect(); proc.disconnect(); mute.disconnect(); if (proc.port) proc.port.onmessage = null; } catch (e) {}
       const out = new Float32Array(total); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
       let m = toMono({ length: out.length, numberOfChannels: 1, getChannelData: () => out });
       if (m.length > maxN) m = m.slice(0, maxN);
